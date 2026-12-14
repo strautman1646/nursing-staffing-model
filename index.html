@@ -157,16 +157,14 @@
           <div class="section-heading"><div><h2 id="ratio-input-title">Beds and ratios to HPPD</h2><p class="sub">Enter each patient group, its bed count, patient days, and day/night ratio. Staffing is rounded up separately for each group and shift.</p></div></div>
           <div class="inputs">
             <label class="field-wide">Unit / scenario name<input id="ratioUnitName" type="text" value="Example inpatient unit" maxlength="70"></label>
-            <label>Census input<select id="ratioCensusMode"><option value="adc">Average daily census (ADC)</option><option value="patientDays">Patient days</option></select></label>
-            <label id="ratioPeriodField">Days in reporting period<input id="ratioPeriodDays" type="number" min="1" step="1" value="30"></label>
-            <label>Patient days (calculated total)<span class="hint">Sum of patient days across groups</span><input id="ratioPatientDaysDisplay" type="text" value="810" readonly></label>
+            <div class="field-wide assumption">Enter the average daily census (ADC) for each care group.</div>
             <label>Charge RNs per day shift<input id="ratioChargeDay" type="number" min="0" step="1" value="1"></label>
             <label>Charge RNs per night shift<input id="ratioChargeNight" type="number" min="0" step="1" value="1"></label>
           </div>
           <div class="switches"><label class="checkline"><input id="chargeIncludedRatio" type="checkbox" checked><span>Include charge RN hours in reported total RN HPPD</span></label></div>
           <div class="result-block">
             <h3>Staffing groups</h3>
-            <div class="group-wrap"><table class="group-table"><thead><tr><th>Care group</th><th>Beds</th><th>Patient days</th><th>Day ratio<br>patients : RN</th><th>Night ratio<br>patients : RN</th><th></th></tr></thead><tbody id="groupRows"></tbody></table></div>
+            <div class="group-wrap"><table class="group-table"><thead><tr><th>Care group</th><th>Beds</th><th>Average daily census</th><th>Day ratio<br>patients : RN</th><th>Night ratio<br>patients : RN</th><th></th></tr></thead><tbody id="groupRows"></tbody></table></div>
             <div class="button-row"><button class="action" type="button" id="addGroup">+ Add care group</button><span class="inline-summary">Use ratios that match your own policy and assumptions.</span></div>
           </div>
           <div class="assumption">At average census, each group's day and night RNs are rounded up to whole nurses. This is a planning estimate, not a daily staffing grid; staffing needs can vary with daily census, acuity, and local rules.</div>
@@ -309,7 +307,7 @@
       const tr = document.createElement("tr");
       tr.innerHTML = `<td><input class="name-input g-name" aria-label="Care group name" value="${esc(values.name || `Care group ${groupCounter}`)}" maxlength="45"></td>
         <td><input class="g-beds" aria-label="Beds" type="number" min="0" step="1" value="${values.beds ?? 32}"></td>
-        <td><input class="g-pd" aria-label="Patient days" type="number" min="0" step="0.1" value="${values.patientDays ?? 810}"></td>
+        <td><input class="g-adc" aria-label="Average daily census" type="number" min="0" step="0.1" value="${values.adc ?? (values.patientDays ? values.patientDays / 30 : 0)}"></td>
         <td><input class="g-day" aria-label="Day patients per RN" type="number" min="0.1" step="0.1" value="${values.dayRatio ?? 4}"></td>
         <td><input class="g-night" aria-label="Night patients per RN" type="number" min="0.1" step="0.1" value="${values.nightRatio ?? 5}"></td>
         <td class="remove-cell"><button class="remove" type="button" aria-label="Remove care group" title="Remove care group">×</button></td>`;
@@ -322,21 +320,18 @@
 
     function calcRatios() {
       const s = shared();
-      const periodDays = Math.max(1, num("ratioPeriodDays", 30));
       const rows = [...document.querySelectorAll("#groupRows tr")];
-      let totalBeds = 0, totalPatientDays = 0, dayAssigned = 0, nightAssigned = 0, censusTotal = 0;
+      let totalBeds = 0, dayAssigned = 0, nightAssigned = 0, censusTotal = 0;
       let directHoursDay = 0, groupRows = "", warnings = "";
       for (const row of rows) {
         const name = row.querySelector(".g-name").value.trim() || "Care group";
         const beds = Math.max(0, Number(row.querySelector(".g-beds").value) || 0);
-        const enteredVolume = Math.max(0, Number(row.querySelector(".g-pd").value) || 0);
-        const patientDays = $("ratioCensusMode").value === "adc" ? enteredVolume * periodDays : enteredVolume;
+        const adc = Math.max(0, Number(row.querySelector(".g-adc").value) || 0);
         const dayRatio = Math.max(.1, Number(row.querySelector(".g-day").value) || .1);
         const nightRatio = Math.max(.1, Number(row.querySelector(".g-night").value) || .1);
-        const adc = $("ratioCensusMode").value === "adc" ? enteredVolume : patientDays / periodDays;
         const dayRNs = adc > 0 ? Math.ceil(adc / dayRatio - 1e-10) : 0;
         const nightRNs = adc > 0 ? Math.ceil(adc / nightRatio - 1e-10) : 0;
-        totalBeds += beds; totalPatientDays += patientDays; censusTotal += adc;
+        totalBeds += beds; censusTotal += adc;
         dayAssigned += dayRNs; nightAssigned += nightRNs;
         directHoursDay += (dayRNs + nightRNs) * s.shiftHours;
         groupRows += `<tr><td>${esc(name)}</td><td>${fmt(adc, 1)} / ${integer(beds)}</td><td>${integer(dayRNs)}</td><td>${integer(nightRNs)}</td></tr>`;
@@ -357,7 +352,6 @@
       const budgetTotal = productiveTotal / s.factor;
       const productiveDirect = annualHoursDirect / s.annualHours;
       const budgetDirect = productiveDirect / s.factor;
-      $("ratioPatientDaysDisplay").value = fmt(totalPatientDays, 1);
       $("ratioResultName").textContent = $("ratioUnitName").value.trim() || "Unit scenario";
       if (censusTotal === 0) warnings += warning("Enter ADC or patient days for at least one care group.", "error");
       $("ratioWarnings").innerHTML = warnings;
@@ -365,7 +359,7 @@
         metric("Average daily census", fmt(censusTotal, 1), `${integer(totalBeds)} beds across ${rows.length} group${rows.length === 1 ? "" : "s"}`, true),
         metric("RN HPPD", fmt(reportedHppd, 3), $("chargeIncludedRatio").checked ? "Total, including charge RN hours" : "Assigned-care hours; excludes charge RNs"),
         metric("Total RN hours / day", fmt(totalHoursDay, 1), `${integer(allDay)} day + ${integer(allNight)} night RNs`),
-        metric("Patient days in period", fmt(totalPatientDays, 1), `${integer(periodDays)} days`)
+        metric("Care groups", integer(rows.length), "Staffing ratios applied to each group's ADC")
       ].join("");
       $("ratioStaffRows").innerHTML = groupRows || `<tr><td colspan="4">Add a care group to see staffing estimates.</td></tr>`;
       $("ratioStaffFoot").innerHTML = `<tr><th>Assigned groups + charge</th><th>${fmt(censusTotal, 1)}</th><th>${integer(allDay)}</th><th>${integer(allNight)}</th></tr>`;
@@ -408,10 +402,9 @@
     $("npFtes").addEventListener("input", () => { npFteManual = true; });
     $("syncNpFtes").addEventListener("click", () => { npFteManual = false; refreshAll(); });
     $("hppdCensusMode").addEventListener("change", refreshAll);
-    $("ratioCensusMode").addEventListener("change", refreshAll);
     $("assumeFullCensus").addEventListener("click", () => { $("hppdCensusMode").value = "adc"; $("hppdAdc").value = $("hppdBeds").value; refreshAll(); });
     function refreshAll() { calcHppd(); calcRatios(); calcNonproductive(); calcGrid(); }
-    document.querySelectorAll("#shiftHours,#annualHours,#annualDays,#productivity,#unitName,#hppdBeds,#hppdAdc,#hppdPatientDays,#hppdPeriodDays,#hppdCensusMode,#targetHppd,#dayShare,#hppdChargeDay,#hppdChargeNight,#chargeIncludedHppd,#ratioCensusMode,#ratioUnitName,#ratioPeriodDays,#ratioChargeDay,#ratioChargeNight,#chargeIncludedRatio,#npFtes,#npUnit,#npWeeks,#npDays,#npWeeklyHours,#npOrientation,#npIndirect,#npNonworked,#gridMax,#gridStep,#gridBudget")
+    document.querySelectorAll("#shiftHours,#annualHours,#annualDays,#productivity,#unitName,#hppdBeds,#hppdAdc,#hppdPatientDays,#hppdPeriodDays,#hppdCensusMode,#targetHppd,#dayShare,#hppdChargeDay,#hppdChargeNight,#chargeIncludedHppd,#ratioUnitName,#ratioChargeDay,#ratioChargeNight,#chargeIncludedRatio,#npFtes,#npUnit,#npWeeks,#npDays,#npWeeklyHours,#npOrientation,#npIndirect,#npNonworked,#gridMax,#gridStep,#gridBudget")
       .forEach((element) => element.addEventListener(element.type === "checkbox" ? "change" : "input", refreshAll));
     addGroup({ name: "General care", beds: 24, patientDays: 480, dayRatio: 4, nightRatio: 5 });
     refreshAll();
