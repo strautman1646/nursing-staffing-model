@@ -70,11 +70,11 @@
     .notice.error { background: #fff0f0; color: var(--red); border-color: #efc2c2; }
     .notice.good { background: #eaf5ef; color: var(--green); border-color: #c6e2d1; }
     .group-wrap { overflow-x: auto; }
-    .group-table { min-width: 700px; width: 100%; border-collapse: separate; border-spacing: 0; }
+    .group-table { min-width: 0; width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
     .group-table th { text-align: left; padding: .35rem .35rem .5rem; color: var(--muted); font-size: .75rem; font-weight: 650; }
     .group-table td { padding: .22rem .28rem; }
-    .group-table input { min-width: 62px; min-height: 39px; margin: 0; }
-    .group-table .name-input { min-width: 135px; }
+    .group-table input { width: 100%; min-width: 0; min-height: 39px; margin: 0; padding: .4rem; }
+    .group-table .name-input { min-width: 0; }
     .group-table .remove-cell { width: 38px; text-align: center; }
     .group-table .remove { border: 0; background: transparent; color: var(--red); padding: .35rem; font-size: 1.2rem; cursor: pointer; }
     .button-row { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-top: .7rem; }
@@ -106,6 +106,7 @@
         <label>Hours per straight FTE / year<span class="hint">Paid hours before a productivity adjustment</span><input id="annualHours" type="number" min="1" step="1" value="2080"></label>
         <label>Days per year to annualize<span class="hint">365 by default; change for your planning period</span><input id="annualDays" type="number" min="1" max="366" step="1" value="365"></label>
         <div>
+        <div>
           <label>Productive-time adjustment</label>
           <label class="checkline"><input id="applyProductivity" type="checkbox" checked><span>Convert productive hours to budgeted FTEs</span></label>
         </div>
@@ -116,7 +117,9 @@
 
     <div class="tabs" role="tablist" aria-label="Calculation model">
       <button class="tab" id="tab-hppd" role="tab" aria-selected="true" aria-controls="panel-hppd">Start with HPPD</button>
-      <button class="tab" id="tab-ratios" role="tab" aria-selected="false" aria-controls="panel-ratios">Start with beds and ratios</button>
+      <button class="tab" id="tab-ratios" role="tab" aria-selected="false" aria-controls="panel-ratios">Beds and ratios</button>
+      <button class="tab" id="tab-nonproductive" role="tab" aria-selected="false" aria-controls="panel-nonproductive">Nonproductive time</button>
+      <button class="tab" id="tab-grid" role="tab" aria-selected="false" aria-controls="panel-grid">Census staffing grid</button>
     </div>
 
     <section class="panel" id="panel-hppd" role="tabpanel" aria-labelledby="tab-hppd">
@@ -178,6 +181,28 @@
         </section>
       </div>
     </section>
+    <section class="panel" id="panel-nonproductive" role="tabpanel" aria-labelledby="tab-nonproductive" hidden>
+      <div class="layout"><section class="card">
+        <h2>Schedule-period hours</h2><p class="sub">Estimate hours available to schedule after orientation, indirect, and nonworked time.</p>
+        <div class="inputs">
+          <label>Budgeted direct FTEs<input id="npFtes" type="number" min="0" step="0.01" value="30"></label>
+          <label>Schedule period unit<select id="npUnit"><option value="weeks">Weeks</option><option value="days">Days</option></select></label>
+          <label>Number of weeks<input id="npWeeks" type="number" min="0.1" step="0.1" value="6"></label>
+          <label>Number of days<input id="npDays" type="number" min="1" step="1" value="42" hidden></label>
+          <label>Hours per FTE per week<input id="npWeeklyHours" type="number" min="1" step="1" value="40"></label>
+          <label>Orientation (%)<input id="npOrientation" type="number" min="0" max="100" step="0.1" value="5.25"></label>
+          <label>Indirect (%)<input id="npIndirect" type="number" min="0" max="100" step="0.1" value="2.5"></label>
+          <label>Nonworked (%)<input id="npNonworked" type="number" min="0" max="100" step="0.1" value="10"></label>
+        </div><div class="metrics" id="npResults"></div>
+      </section><section class="card"><h2>How this is calculated</h2><div id="npMath" class="assumption"></div></section></div>
+    </section>
+    <section class="panel" id="panel-grid" role="tabpanel" aria-labelledby="tab-grid" hidden>
+      <section class="card"><div class="section-heading"><div><h2>Census staffing grid</h2><p class="sub">Uses the shared staffing ratios, shift length, charge coverage, HPPD target, and productivity factor. Census is distributed across care groups by their bed share.</p></div></div>
+        <div class="inputs"><label>Maximum census<input id="gridMax" type="number" min="1" step="1" value="32"></label><label>Census step<input id="gridStep" type="number" min="1" step="1" value="1"></label><label>Budgeted FTE baseline (optional)<input id="gridBudget" type="number" min="0" step="0.01" placeholder="Enter to show variance"></label></div>
+        <div class="button-row"><button class="action primary-button" id="gridExport" type="button">Export grid for Excel (CSV)</button></div>
+        <div class="group-wrap"><table class="staff-table" id="gridTable"><thead><tr><th>Census</th><th>Day RNs</th><th>Night RNs</th><th>RN HPPD</th><th>Productive FTEs</th><th>Budgeted FTEs</th><th>Variance</th></tr></thead><tbody id="gridRows"></tbody></table></div>
+      </section>
+    </section>
   </main>
   <footer>Use local staffing policies, applicable regulations, and finance assumptions when interpreting results. This calculator stores no information on a server; values remain in this browser page only.</footer>
 
@@ -222,14 +247,15 @@
       return rows.join("");
     }
     function setTab(which) {
-      const hppd = which === "hppd";
-      $("tab-hppd").setAttribute("aria-selected", String(hppd));
-      $("tab-ratios").setAttribute("aria-selected", String(!hppd));
-      $("panel-hppd").hidden = !hppd;
-      $("panel-ratios").hidden = hppd;
+      ["hppd", "ratios", "nonproductive", "grid"].forEach((name) => {
+        $("tab-" + name).setAttribute("aria-selected", String(name === which));
+        $("panel-" + name).hidden = name !== which;
+      });
     }
     $("tab-hppd").addEventListener("click", () => setTab("hppd"));
     $("tab-ratios").addEventListener("click", () => setTab("ratios"));
+    $("tab-nonproductive").addEventListener("click", () => setTab("nonproductive"));
+    $("tab-grid").addEventListener("click", () => setTab("grid"));
 
     function calcHppd() {
       const s = shared();
@@ -352,8 +378,38 @@
       $("ratioFteNote").textContent = `FTEs use total staffed shift hours, including charge RN hours, annualized across ${integer(s.annualDays)} days and divided by ${integer(s.annualHours)} paid hours per straight FTE. HPPD shown above follows the charge-inclusion setting.`;
     }
 
-    function refreshAll() { calcHppd(); calcRatios(); }
-    document.querySelectorAll("#shiftHours,#annualHours,#annualDays,#applyProductivity,#productivity,#unitName,#hppdBeds,#hppdPatientDays,#hppdPeriodDays,#targetHppd,#dayShare,#hppdChargeDay,#hppdChargeNight,#chargeIncludedHppd,#ratioUnitName,#ratioPeriodDays,#ratioChargeDay,#ratioChargeNight,#chargeIncludedRatio")
+    function calcNonproductive() {
+      const ftes = Math.max(0, num("npFtes"));
+      const weekly = Math.max(0, num("npWeeklyHours", 40));
+      const weeks = $("npUnit").value === "weeks" ? Math.max(0, num("npWeeks", 6)) : Math.max(0, num("npDays", 42)) / 7;
+      const base = ftes * weekly * weeks;
+      const orient = base * Math.max(0, num("npOrientation")) / 100;
+      const indirect = base * Math.max(0, num("npIndirect")) / 100;
+      const nonworked = base * Math.max(0, num("npNonworked")) / 100;
+      const schedulable = base - orient - indirect - nonworked;
+      $("npResults").innerHTML = [metric("Base paid hours", fmt(base, 1)), metric("Orientation hours", fmt(orient, 1)), metric("Indirect hours", fmt(indirect, 1)), metric("Nonworked hours", fmt(nonworked, 1)), metric("Schedulable hours", fmt(schedulable, 1), "After the three nonproductive categories", true)].join("");
+      $("npMath").textContent = `${ftes} FTEs × ${weekly} hours/week × ${fmt(weeks, 2)} weeks = ${fmt(base, 1)} base paid hours. Subtract orientation (${fmt(orient, 1)}), indirect (${fmt(indirect, 1)}), and nonworked hours (${fmt(nonworked, 1)}) = ${fmt(schedulable, 1)} schedulable hours.`;
+      $("npWeeks").hidden = $("npUnit").value !== "weeks";
+      $("npDays").hidden = $("npUnit").value !== "days";
+    }
+    function calcGrid() {
+      const s = shared(), rows = [...document.querySelectorAll("#groupRows tr")];
+      const groups = rows.map(row => ({beds:Math.max(0,Number(row.querySelector(".g-beds").value)||0), day:Math.max(.1,Number(row.querySelector(".g-day").value)||4), night:Math.max(.1,Number(row.querySelector(".g-night").value)||5)}));
+      const bedTotal = groups.reduce((a,g)=>a+g.beds,0)||1, max=Math.max(1,Math.floor(num("gridMax",32))), step=Math.max(1,Math.floor(num("gridStep",1))), base=Number($("gridBudget").value)||0;
+      let html="", data=[];
+      for(let census=max;census>=0;census-=step){
+        let day=0,night=0;
+        groups.forEach(g=>{const c=census*g.beds/bedTotal;day+=c?Math.ceil(c/g.day):0;night+=c?Math.ceil(c/g.night):0;});
+        const allDay=day+Math.ceil(num("ratioChargeDay")), allNight=night+Math.ceil(num("ratioChargeNight"));
+        const totalHours=(allDay+allNight)*s.shiftHours, hppd=census?totalHours/census:0, prod=totalHours*s.annualDays/s.annualHours, bud=prod/s.factor, variance=base?bud-base:null;
+        html+=`<tr><td>${census}</td><td>${allDay}</td><td>${allNight}</td><td>${fmt(hppd,3)}</td><td>${fmt(prod)}</td><td>${fmt(bud)}</td><td>${variance===null?"—":fmt(variance)}</td></tr>`;
+        data.push([census,allDay,allNight,hppd,prod,bud,variance??""]);
+      }
+      $("gridRows").innerHTML=html;
+      $("gridExport").onclick=()=>{const csv=[["Census","Day RNs","Night RNs","RN HPPD","Productive FTEs","Budgeted FTEs","Variance"],...data].map(row=>row.map(v=>`"${String(v).replaceAll('"','""')}"`).join(",")).join("\r\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="census-staffing-grid.csv";a.click();URL.revokeObjectURL(a.href);};
+    }
+    function refreshAll() { calcHppd(); calcRatios(); calcNonproductive(); calcGrid(); }
+    document.querySelectorAll("#shiftHours,#annualHours,#annualDays,#applyProductivity,#productivity,#unitName,#hppdBeds,#hppdPatientDays,#hppdPeriodDays,#targetHppd,#dayShare,#hppdChargeDay,#hppdChargeNight,#chargeIncludedHppd,#ratioUnitName,#ratioPeriodDays,#ratioChargeDay,#ratioChargeNight,#chargeIncludedRatio,#npFtes,#npUnit,#npWeeks,#npDays,#npWeeklyHours,#npOrientation,#npIndirect,#npNonworked,#gridMax,#gridStep,#gridBudget")
       .forEach((element) => element.addEventListener(element.type === "checkbox" ? "change" : "input", refreshAll));
     addGroup({ name: "General care", beds: 24, patientDays: 480, dayRatio: 4, nightRatio: 5 });
     refreshAll();
