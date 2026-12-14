@@ -105,11 +105,10 @@
         <label>Shift length (hours)<span class="hint">Commonly 8 or 12</span><input id="shiftHours" type="number" min="1" max="24" step="0.5" value="12"></label>
         <label>Hours per straight FTE / year<span class="hint">Paid hours before a productivity adjustment</span><input id="annualHours" type="number" min="1" step="1" value="2080"></label>
         <label>Days per year to annualize<span class="hint">365 by default; change for your planning period</span><input id="annualDays" type="number" min="1" max="366" step="1" value="365"></label>
-        <div>
         <div class="field-wide assumption">Productive and budgeted FTEs are always shown. Budgeted FTEs use the productive-time percentage.</div>
         <label>Productive time (%)<span class="hint">For example, 82% means 0.82 productive hours per paid hour</span><input id="productivity" type="number" min="1" max="100" step="0.1" value="82"></label>
       </div>
-      <p class="note" id="basisNote">With the adjustment on, budgeted FTEs = productive FTEs ÷ productive-time factor. Turn it off to see straight FTEs with no allowance for PTO or other non-worked paid time.</p>
+      <p class="note" id="basisNote">Budgeted FTEs = productive FTEs ÷ productive-time factor.</p>
     </section>
 
     <div class="tabs" role="tablist" aria-label="Calculation model">
@@ -131,7 +130,7 @@
             <label id="patientDaysField" hidden>Patient days<input id="hppdPatientDays" type="number" min="0" step="0.1" placeholder="Enter patient days"></label>
             <label id="periodField" hidden>Days in reporting period<input id="hppdPeriodDays" type="number" min="1" step="1" value="30"></label>
             <label>Target RN HPPD<input id="targetHppd" type="number" min="0" step="0.001" value="6"></label>
-            <label>Share of hours assigned to day shift (%)<span class="hint">Night shift receives the remainder</span><input id="dayShare" type="number" min="0" max="100" step="1" value="50"></label>
+            <details class="field-wide"><summary>Advanced: adjust shift-hour split (default 50/50)</summary><label>Share of hours assigned to day shift (%)<span class="hint">Night shift receives the remainder</span><input id="dayShare" type="number" min="0" max="100" step="1" value="50"></label></details>
             <label>Charge RNs per day shift<input id="hppdChargeDay" type="number" min="0" step="1" value="1"></label>
             <label>Charge RNs per night shift<input id="hppdChargeNight" type="number" min="0" step="1" value="1"></label>
           </div>
@@ -158,7 +157,8 @@
           <div class="section-heading"><div><h2 id="ratio-input-title">Beds and ratios to HPPD</h2><p class="sub">Enter each patient group, its bed count, patient days, and day/night ratio. Staffing is rounded up separately for each group and shift.</p></div></div>
           <div class="inputs">
             <label class="field-wide">Unit / scenario name<input id="ratioUnitName" type="text" value="Example inpatient unit" maxlength="70"></label>
-            <label>Days in period<input id="ratioPeriodDays" type="number" min="1" step="1" value="30"></label>
+            <label>Census input<select id="ratioCensusMode"><option value="adc">Average daily census (ADC)</option><option value="patientDays">Patient days</option></select></label>
+            <label id="ratioPeriodField">Days in reporting period<input id="ratioPeriodDays" type="number" min="1" step="1" value="30"></label>
             <label>Patient days (calculated total)<span class="hint">Sum of patient days across groups</span><input id="ratioPatientDaysDisplay" type="text" value="810" readonly></label>
             <label>Charge RNs per day shift<input id="ratioChargeDay" type="number" min="0" step="1" value="1"></label>
             <label>Charge RNs per night shift<input id="ratioChargeNight" type="number" min="0" step="1" value="1"></label>
@@ -185,7 +185,7 @@
       <div class="layout"><section class="card">
         <h2>Schedule-period hours</h2><p class="sub">Estimate hours available to schedule after orientation, indirect, and nonworked time.</p>
         <div class="inputs">
-          <label>Budgeted direct FTEs<input id="npFtes" type="number" min="0" step="0.01" value="30"></label>
+          <label>Budgeted direct FTEs<input id="npFtes" type="number" min="0" step="0.01" value="0"></label>
           <label>Schedule period unit<select id="npUnit"><option value="weeks">Weeks</option><option value="days">Days</option></select></label>
           <label>Number of weeks<input id="npWeeks" type="number" min="0.1" step="0.1" value="6"></label>
           <label>Number of days<input id="npDays" type="number" min="1" step="1" value="42" hidden></label>
@@ -193,7 +193,7 @@
           <label>Orientation (%)<input id="npOrientation" type="number" min="0" max="100" step="0.1" value="5.25"></label>
           <label>Indirect (%)<input id="npIndirect" type="number" min="0" max="100" step="0.1" value="2.5"></label>
           <label>Nonworked (%)<input id="npNonworked" type="number" min="0" max="100" step="0.1" value="10"></label>
-        </div><div class="metrics" id="npResults"></div>
+        </div><div class="button-row"><button class="action" id="syncNpFtes" type="button">Use staffing model FTE estimate</button><span class="inline-summary">Or enter a different FTE baseline above.</span></div><div class="metrics" id="npResults"></div>
       </section><section class="card"><h2>How this is calculated</h2><div id="npMath" class="assumption"></div></section></div>
     </section>
     <section class="panel" id="panel-grid" role="tabpanel" aria-labelledby="tab-grid" hidden>
@@ -279,6 +279,7 @@
       const targetHoursIncludingCharges = targetHoursDay + ($("chargeIncludedHppd").checked ? 0 : chargeHoursPerDay);
       const productiveTarget = targetHoursIncludingCharges * s.annualDays / s.annualHours;
       const budgetTarget = productiveTarget / s.factor;
+      if (!npFteManual) $("npFtes").value = budgetTarget.toFixed(2);
       const productiveGrid = gridHoursDay * s.annualDays / s.annualHours;
       const budgetGrid = productiveGrid / s.factor;
       const name = $("unitName").value.trim() || "Unit scenario";
@@ -327,10 +328,11 @@
       for (const row of rows) {
         const name = row.querySelector(".g-name").value.trim() || "Care group";
         const beds = Math.max(0, Number(row.querySelector(".g-beds").value) || 0);
-        const patientDays = Math.max(0, Number(row.querySelector(".g-pd").value) || 0);
+        const enteredVolume = Math.max(0, Number(row.querySelector(".g-pd").value) || 0);
+        const patientDays = $("ratioCensusMode").value === "adc" ? enteredVolume * periodDays : enteredVolume;
         const dayRatio = Math.max(.1, Number(row.querySelector(".g-day").value) || .1);
         const nightRatio = Math.max(.1, Number(row.querySelector(".g-night").value) || .1);
-        const adc = patientDays / periodDays;
+        const adc = $("ratioCensusMode").value === "adc" ? enteredVolume : patientDays / periodDays;
         const dayRNs = adc > 0 ? Math.ceil(adc / dayRatio - 1e-10) : 0;
         const nightRNs = adc > 0 ? Math.ceil(adc / nightRatio - 1e-10) : 0;
         totalBeds += beds; totalPatientDays += patientDays; censusTotal += adc;
@@ -356,7 +358,7 @@
       const budgetDirect = productiveDirect / s.factor;
       $("ratioPatientDaysDisplay").value = fmt(totalPatientDays, 1);
       $("ratioResultName").textContent = $("ratioUnitName").value.trim() || "Unit scenario";
-      if (totalPatientDays === 0) warnings += warning("Enter patient days above zero in at least one care group to calculate HPPD and FTEs.", "error");
+      if (censusTotal === 0) warnings += warning("Enter ADC or patient days for at least one care group.", "error");
       $("ratioWarnings").innerHTML = warnings;
       $("ratioMetrics").innerHTML = [
         metric("Average daily census", fmt(censusTotal, 1), `${integer(totalBeds)} beds across ${rows.length} group${rows.length === 1 ? "" : "s"}`, true),
@@ -401,10 +403,14 @@
       $("gridRows").innerHTML=html;
       $("gridExport").onclick=()=>{const csv=[["Census","Day RNs","Night RNs","RN HPPD","Productive FTEs","Budgeted FTEs","Variance"],...data].map(row=>row.map(v=>`"${String(v).replaceAll('"','""')}"`).join(",")).join("\r\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="census-staffing-grid.csv";a.click();URL.revokeObjectURL(a.href);};
     }
+    let npFteManual = false;
+    $("npFtes").addEventListener("input", () => { npFteManual = true; });
+    $("syncNpFtes").addEventListener("click", () => { npFteManual = false; refreshAll(); });
     $("hppdCensusMode").addEventListener("change", refreshAll);
+    $("ratioCensusMode").addEventListener("change", refreshAll);
     $("assumeFullCensus").addEventListener("click", () => { $("hppdCensusMode").value = "adc"; $("hppdAdc").value = $("hppdBeds").value; refreshAll(); });
     function refreshAll() { calcHppd(); calcRatios(); calcNonproductive(); calcGrid(); }
-    document.querySelectorAll("#shiftHours,#annualHours,#annualDays,#applyProductivity,#productivity,#unitName,#hppdBeds,#hppdAdc,#hppdPatientDays,#hppdPeriodDays,#targetHppd,#dayShare,#hppdChargeDay,#hppdChargeNight,#chargeIncludedHppd,#ratioUnitName,#ratioPeriodDays,#ratioChargeDay,#ratioChargeNight,#chargeIncludedRatio,#npFtes,#npUnit,#npWeeks,#npDays,#npWeeklyHours,#npOrientation,#npIndirect,#npNonworked,#gridMax,#gridStep,#gridBudget")
+    document.querySelectorAll("#shiftHours,#annualHours,#annualDays,#productivity,#unitName,#hppdBeds,#hppdAdc,#hppdPatientDays,#hppdPeriodDays,#hppdCensusMode,#targetHppd,#dayShare,#hppdChargeDay,#hppdChargeNight,#chargeIncludedHppd,#ratioCensusMode,#ratioUnitName,#ratioPeriodDays,#ratioChargeDay,#ratioChargeNight,#chargeIncludedRatio,#npFtes,#npUnit,#npWeeks,#npDays,#npWeeklyHours,#npOrientation,#npIndirect,#npNonworked,#gridMax,#gridStep,#gridBudget")
       .forEach((element) => element.addEventListener(element.type === "checkbox" ? "change" : "input", refreshAll));
     addGroup({ name: "General care", beds: 24, patientDays: 480, dayRatio: 4, nightRatio: 5 });
     refreshAll();
