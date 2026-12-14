@@ -146,7 +146,7 @@
           <div id="hppdWarnings"></div>
           <div class="metrics" id="hppdMetrics"></div>
           <div class="result-block"><h3>Shift staffing estimate</h3><table class="staff-table"><thead><tr><th>Shift</th><th>Assigned RNs</th><th>Approx. census / assigned RN</th><th>Total RNs</th></tr></thead><tbody id="hppdStaffRows"></tbody></table><p class="note">“Total RNs” includes the charge nurses entered on the left. “Assigned RNs” is the remaining coverage after charge positions are counted. The average ratio is census divided by assigned nurses; it does not model assignments by patient acuity.</p></div>
-          <div class="result-block"><h3>FTE estimate</h3><table class="staff-table"><tbody id="hppdFteRows"></tbody></table><p class="note" id="hppdFteNote"></p></div>
+          <div class="result-block"><h3>FTE estimate</h3><table class="staff-table"><tbody id="hppdFteRows"></tbody></table><p class="note" id="hppdFteNote"></p><details><summary>Show calculation</summary><p id="hppdMath" class="assumption"></p><button class="action" type="button" onclick="window.print()">Print / save calculations as PDF</button></details></div>
         </section>
       </div>
     </section>
@@ -300,6 +300,7 @@
       $("hppdStaffRows").innerHTML = `<tr><td>Day</td><td>${integer(assignedDay)}</td><td>${dayRatio}</td><td>${integer(dayTotal)} <span class="note">(${integer(chargeDay)} charge)</span></td></tr><tr><td>Night</td><td>${integer(assignedNight)}</td><td>${nightRatio}</td><td>${integer(nightTotal)} <span class="note">(${integer(chargeNight)} charge)</span></td></tr>`;
       $("hppdFteRows").innerHTML = fteLines(productiveTarget, budgetTarget, s.apply, productiveGrid, budgetGrid);
       $("hppdFteNote").textContent = `Annualized over ${integer(s.annualDays)} days using average census, ${integer(s.annualHours)} paid hours per straight FTE, and the selected productive-time adjustment. Grid FTEs reflect whole-shift coverage; target FTEs reflect the entered HPPD before rounding${$("chargeIncludedHppd").checked ? "" : " and add the entered charge RN hours"}.`;
+      $("hppdMath").textContent = `${fmt(adc,1)} ADC × ${fmt(hppd,3)} HPPD = ${fmt(targetHoursDay,1)} RN hours/day. Divide by ${fmt(s.shiftHours,1)} hours/shift and split ${fmt(dayShare*100,0)}% day / ${fmt((1-dayShare)*100,0)}% night; round each shift up to whole RNs. Rounded grid: ${dayTotal} day + ${nightTotal} night = ${fmt(gridHoursDay,1)} RN hours/day. Productive FTEs = RN hours/day × ${s.annualDays} ÷ ${s.annualHours}; budgeted FTEs = productive FTEs ÷ ${fmt(s.factor,3)}. Grid FTE estimate: ${fmt(productiveGrid)} productive / ${fmt(budgetGrid)} budgeted.`;
     }
 
     let groupCounter = 0;
