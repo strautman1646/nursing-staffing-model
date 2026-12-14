@@ -106,10 +106,7 @@
         <label>Hours per straight FTE / year<span class="hint">Paid hours before a productivity adjustment</span><input id="annualHours" type="number" min="1" step="1" value="2080"></label>
         <label>Days per year to annualize<span class="hint">365 by default; change for your planning period</span><input id="annualDays" type="number" min="1" max="366" step="1" value="365"></label>
         <div>
-        <div>
-          <label>Productive-time adjustment</label>
-          <label class="checkline"><input id="applyProductivity" type="checkbox" checked><span>Convert productive hours to budgeted FTEs</span></label>
-        </div>
+        <div class="field-wide assumption">Productive and budgeted FTEs are always shown. Budgeted FTEs use the productive-time percentage.</div>
         <label>Productive time (%)<span class="hint">For example, 82% means 0.82 productive hours per paid hour</span><input id="productivity" type="number" min="1" max="100" step="0.1" value="82"></label>
       </div>
       <p class="note" id="basisNote">With the adjustment on, budgeted FTEs = productive FTEs ÷ productive-time factor. Turn it off to see straight FTEs with no allowance for PTO or other non-worked paid time.</p>
@@ -129,8 +126,10 @@
           <div class="inputs">
             <label class="field-wide">Unit / scenario name<input id="unitName" type="text" value="Example inpatient unit" maxlength="70"></label>
             <label>Staffed beds<input id="hppdBeds" type="number" min="0" step="1" value="24"></label>
-            <label>Patient days in period<input id="hppdPatientDays" type="number" min="0" step="0.1" value="480"></label>
-            <label>Days in period<input id="hppdPeriodDays" type="number" min="1" step="1" value="30"></label>
+            <label>Census input<select id="hppdCensusMode"><option value="adc">Average daily census (ADC)</option><option value="patientDays">Patient days</option></select></label>
+            <label id="adcField">Average daily census<input id="hppdAdc" type="number" min="0" step="0.1" placeholder="Enter ADC"></label>
+            <label id="patientDaysField" hidden>Patient days<input id="hppdPatientDays" type="number" min="0" step="0.1" placeholder="Enter patient days"></label>
+            <label id="periodField" hidden>Days in reporting period<input id="hppdPeriodDays" type="number" min="1" step="1" value="30"></label>
             <label>Target RN HPPD<input id="targetHppd" type="number" min="0" step="0.001" value="6"></label>
             <label>Share of hours assigned to day shift (%)<span class="hint">Night shift receives the remainder</span><input id="dayShare" type="number" min="0" max="100" step="1" value="50"></label>
             <label>Charge RNs per day shift<input id="hppdChargeDay" type="number" min="0" step="1" value="1"></label>
@@ -139,6 +138,7 @@
           <div class="switches">
             <label class="checkline"><input id="chargeIncludedHppd" type="checkbox" checked><span>Target HPPD includes charge RN hours</span></label>
           </div>
+          <div class="button-row"><button class="action" id="assumeFullCensus" type="button">Assume full census</button><span class="inline-summary">Uses staffed beds as ADC.</span></div>
           <div class="assumption">The HPPD target is spread across the two shifts by the day-shift percentage. Whole-nurse rounding can make the resulting shift grid's HPPD higher than the target.</div>
           <div class="button-row"><button class="action" type="button" onclick="window.print()">Print this model / save as PDF</button><span class="inline-summary">Calculations update as you edit inputs.</span></div>
         </section>
@@ -220,14 +220,10 @@
       const shiftHours = Math.max(.1, num("shiftHours", 12));
       const annualHours = Math.max(1, num("annualHours", 2080));
       const annualDays = clamp(Math.ceil(num("annualDays", 365)), 1, 366);
-      const apply = $("applyProductivity").checked;
       const productivityPercent = clamp(num("productivity", 82), 1, 100);
-      const factor = apply ? productivityPercent / 100 : 1;
-      $("productivity").disabled = !apply;
-      $("basisNote").textContent = apply
-        ? `Budgeted FTEs = productive FTEs ÷ ${fmt(factor, 3)}. Turn the adjustment off to see straight FTEs with no allowance for PTO or other non-worked paid time.`
-        : "Productive-time adjustment is off. Straight FTEs use paid hours per FTE and do not account for PTO or other non-worked paid time.";
-      return { shiftHours, annualHours, annualDays, apply, factor };
+      const factor = productivityPercent / 100;
+      $("basisNote").textContent = `Budgeted FTEs = productive FTEs ÷ ${fmt(factor, 3)}.`;
+      return { shiftHours, annualHours, annualDays, apply: true, factor };
     }
 
     function metric(label, value, detail = "", primary = false) {
@@ -235,15 +231,8 @@
     }
     function warning(message, type = "") { return `<div class="notice ${type}">${message}</div>`; }
     function fteLines(productive, budgeted, basis, gridProductive = null, gridBudgeted = null) {
-      const rows = [
-        `<tr><td>Productive FTEs required</td><td>${fmt(productive)}</td></tr>`,
-        `<tr><td>Straight FTEs <span class="note">(no productive-time adjustment)</span></td><td>${fmt(productive)}</td></tr>`,
-        `<tr><td>Budgeted FTEs <span class="note">(${fmt(shared().factor * 100, 1)}% productive time${shared().apply ? "" : "; same as straight FTEs"})</span></td><td>${fmt(budgeted)}</td></tr>`
-      ];
-      if (gridProductive !== null) {
-        rows.push(`<tr><td>Whole-shift-grid productive FTEs</td><td>${fmt(gridProductive)}</td></tr>`);
-        rows.push(`<tr><td>Whole-shift-grid budgeted FTEs</td><td>${fmt(gridBudgeted)}</td></tr>`);
-      }
+      const rows = [`<tr><th>Estimate basis</th><th>Productive FTEs</th><th>Budgeted FTEs (${fmt(shared().factor*100,1)}%)</th></tr>`,`<tr><td>HPPD target</td><td>${fmt(productive)}</td><td>${fmt(budgeted)}</td></tr>`];
+      if (gridProductive !== null) rows.push(`<tr><td>Rounded shift coverage</td><td>${fmt(gridProductive)}</td><td>${fmt(gridBudgeted)}</td></tr>`);
       return rows.join("");
     }
     function setTab(which) {
@@ -260,13 +249,17 @@
     function calcHppd() {
       const s = shared();
       const beds = Math.max(0, num("hppdBeds"));
-      const patientDays = Math.max(0, num("hppdPatientDays"));
+      const mode = $("hppdCensusMode").value;
+      const patientDays = mode === "patientDays" ? Math.max(0, num("hppdPatientDays")) : 0;
       const periodDays = Math.max(1, num("hppdPeriodDays", 30));
       const hppd = Math.max(0, num("targetHppd"));
       const dayShare = clamp(num("dayShare", 50), 0, 100) / 100;
       const chargeDay = Math.max(0, Math.ceil(num("hppdChargeDay")));
       const chargeNight = Math.max(0, Math.ceil(num("hppdChargeNight")));
-      const adc = patientDays / periodDays;
+      const adc = mode === "adc" ? Math.max(0, num("hppdAdc")) : patientDays / periodDays;
+      $("adcField").hidden = mode !== "adc";
+      $("patientDaysField").hidden = mode !== "patientDays";
+      $("periodField").hidden = mode !== "patientDays";
       const targetHoursDay = hppd * adc;
       const dayHrs = targetHoursDay * dayShare;
       const nightHrs = targetHoursDay * (1 - dayShare);
@@ -292,11 +285,11 @@
       $("hppdResultName").textContent = name;
       let warnings = "";
       if (adc > beds && beds > 0) warnings += warning(`Average census (${fmt(adc, 1)}) is above staffed beds (${integer(beds)}). Check the patient days or bed count.`, "error");
-      if (patientDays === 0) warnings += warning("Enter patient days above zero to calculate census and HPPD-based FTEs.", "error");
+      if (adc === 0) warnings += warning("Enter ADC or patient days, or use Assume full census, to calculate staffing and FTEs.", "error");
       if (hppd === 0) warnings += warning("Enter a target HPPD above zero to estimate staffing.", "error");
       $("hppdWarnings").innerHTML = warnings;
       $("hppdMetrics").innerHTML = [
-        metric("Average daily census", fmt(adc, 1), `${integer(patientDays)} patient days ÷ ${integer(periodDays)} days`, true),
+        metric("Average daily census", fmt(adc, 1), mode === "adc" ? "Entered directly" : `${integer(patientDays)} patient days ÷ ${integer(periodDays)} days`, true),
         metric("Target RN HPPD", fmt(hppd, 3), "Entered assumption"),
         metric("Whole-grid RN HPPD", fmt(gridHppd, 3), "After shift-level whole-nurse rounding"),
         metric("Grid RNs per day", integer(dayTotal + nightTotal), `${integer(dayTotal)} day + ${integer(nightTotal)} night`)
@@ -408,8 +401,10 @@
       $("gridRows").innerHTML=html;
       $("gridExport").onclick=()=>{const csv=[["Census","Day RNs","Night RNs","RN HPPD","Productive FTEs","Budgeted FTEs","Variance"],...data].map(row=>row.map(v=>`"${String(v).replaceAll('"','""')}"`).join(",")).join("\r\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="census-staffing-grid.csv";a.click();URL.revokeObjectURL(a.href);};
     }
+    $("hppdCensusMode").addEventListener("change", refreshAll);
+    $("assumeFullCensus").addEventListener("click", () => { $("hppdCensusMode").value = "adc"; $("hppdAdc").value = $("hppdBeds").value; refreshAll(); });
     function refreshAll() { calcHppd(); calcRatios(); calcNonproductive(); calcGrid(); }
-    document.querySelectorAll("#shiftHours,#annualHours,#annualDays,#applyProductivity,#productivity,#unitName,#hppdBeds,#hppdPatientDays,#hppdPeriodDays,#targetHppd,#dayShare,#hppdChargeDay,#hppdChargeNight,#chargeIncludedHppd,#ratioUnitName,#ratioPeriodDays,#ratioChargeDay,#ratioChargeNight,#chargeIncludedRatio,#npFtes,#npUnit,#npWeeks,#npDays,#npWeeklyHours,#npOrientation,#npIndirect,#npNonworked,#gridMax,#gridStep,#gridBudget")
+    document.querySelectorAll("#shiftHours,#annualHours,#annualDays,#applyProductivity,#productivity,#unitName,#hppdBeds,#hppdAdc,#hppdPatientDays,#hppdPeriodDays,#targetHppd,#dayShare,#hppdChargeDay,#hppdChargeNight,#chargeIncludedHppd,#ratioUnitName,#ratioPeriodDays,#ratioChargeDay,#ratioChargeNight,#chargeIncludedRatio,#npFtes,#npUnit,#npWeeks,#npDays,#npWeeklyHours,#npOrientation,#npIndirect,#npNonworked,#gridMax,#gridStep,#gridBudget")
       .forEach((element) => element.addEventListener(element.type === "checkbox" ? "change" : "input", refreshAll));
     addGroup({ name: "General care", beds: 24, patientDays: 480, dayRatio: 4, nightRatio: 5 });
     refreshAll();
